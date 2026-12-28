@@ -168,13 +168,6 @@ const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` 
 // Shows the title exactly as written on Eldorado, without Discord reading it as formatting.
 const plain = (text) => text.replace(/[\\*_~`|>[\]]/g, '\\$&');
 
-const gameName = (alias) =>
-  alias
-    .replace(/-accounts?$/, '')
-    .split('-')
-    .map((word) => (word === 'ea' || word === 'fc' ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
-    .join(' ');
-
 // One card per change. A container without an accent colour has no side bar.
 function toCard({ id, kind, record }) {
   const text = (content) => ({ type: 10, content });
@@ -190,7 +183,7 @@ function toCard({ id, kind, record }) {
     components: [
       text(`${KINDS[kind](gameCode(record.gameSeoAlias))}\n### ${plain(clip(record.offerTitle, 300))}`),
       ...(record.image ? [{ type: 12, items: [{ media: { url: IMAGE_BASE + record.image } }] }] : []),
-      text(`## ${price}\n${gameName(record.gameSeoAlias)}`),
+      text(`## ${price}`),
       { type: 1, components: [{ type: 2, style: 5, label, url }] },
     ],
   };
