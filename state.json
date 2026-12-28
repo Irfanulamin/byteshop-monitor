@@ -1,16 +1,5 @@
 {
   "offers": {
-    "0935851f-321b-428b-934a-08df4a295fd4": {
-      "offerTitle": "Modern Warfare 4✅MP/DMZ✅33 Divergence✅Mercurial Drift✅33 Guns Max & prestige ✅ Prestige 7✅MW4 purchased✅ PC/XBOX/PSN Linkable #F",
-      "amount": 199.99,
-      "currency": "USD",
-      "gameSeoAlias": "call-of-duty-accounts",
-      "device": "Steam",
-      "hasOriginalEmail": true,
-      "expireDate": "2027-01-13T18:00:00+00:00",
-      "status": "active",
-      "firstSeenAt": "2026-12-28T15:02:21.677Z"
-    },
     "0e33fb2b-8287-4f56-bedf-08df602d3475": {
       "offerTitle": "[PC/PSN/XBOX]✅ Current EMERALD V 1.6 KD✅LEVEL- 50 (lv-76)✅40 OPS Unlocked✅PHONE VERIFIED✅RANK READY #K",
       "amount": 84.99,
@@ -206,6 +195,28 @@
       "device": "PC",
       "hasOriginalEmail": false,
       "expireDate": "2027-01-17T18:00:00+00:00",
+      "status": "active",
+      "firstSeenAt": "2026-12-28T15:02:21.677Z"
+    },
+    "test-sold": {
+      "offerTitle": "TEST ONLY - fake sold account",
+      "amount": 199.99,
+      "currency": "USD",
+      "gameSeoAlias": "call-of-duty-accounts",
+      "device": "Steam",
+      "hasOriginalEmail": true,
+      "expireDate": "2027-06-01T00:00:00Z",
+      "status": "active",
+      "firstSeenAt": "2026-12-28T15:02:21.677Z"
+    },
+    "test-expired": {
+      "offerTitle": "TEST ONLY - fake expired account",
+      "amount": 199.99,
+      "currency": "USD",
+      "gameSeoAlias": "call-of-duty-accounts",
+      "device": "Steam",
+      "hasOriginalEmail": true,
+      "expireDate": "2026-12-01T00:00:00Z",
       "status": "active",
       "firstSeenAt": "2026-12-28T15:02:21.677Z"
     }
