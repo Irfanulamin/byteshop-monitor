@@ -208,17 +208,6 @@
       "expireDate": "2027-01-17T18:00:00+00:00",
       "status": "active",
       "firstSeenAt": "2026-12-28T15:02:21.677Z"
-    },
-    "test-header": {
-      "offerTitle": "TEST ONLY - new header check",
-      "amount": 84.99,
-      "currency": "USD",
-      "gameSeoAlias": "rainbow-six-siege-accounts",
-      "device": "PC",
-      "hasOriginalEmail": true,
-      "expireDate": "2027-06-01T00:00:00Z",
-      "status": "removed_or_sold",
-      "firstSeenAt": "2026-12-28T15:02:21.677Z"
     }
   }
 }
