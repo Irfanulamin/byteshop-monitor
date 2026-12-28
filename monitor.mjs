@@ -6,6 +6,7 @@ const API_URL =
   'https://www.eldorado.gg/api/flexibleOffers?userId=1f893868-006e-44ca-a491-3b7c54da2e59&category=Account&pageSize=39';
 const STATE_FILE = new URL('./state.json', import.meta.url);
 const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
+const NTFY_TOPIC = process.env.NTFY_TOPIC; // optional: phone alerts through the ntfy app
 
 const FETCH_TIMEOUT_MS = 20_000;
 const EXPIRY_FALLBACK_MS = 21 * 24 * 60 * 60 * 1000;
@@ -238,6 +239,29 @@ async function postToDiscord(cards) {
   throw new Error('Discord kept rate limiting after 5 tries');
 }
 
+// ---------- Phone (ntfy) ----------
+
+// Discord holds back phone pushes while its desktop app is active, ntfy does not.
+// A failure here is only a warning, so it never repeats the Discord alert.
+async function pushToPhone({ id, kind, record }) {
+  const price = record.amount == null ? 'Price unknown' : `$${record.amount.toFixed(2)} ${record.currency}`;
+  try {
+    const res = await fetch('https://ntfy.sh/', {
+      method: 'POST',
+      body: JSON.stringify({
+        topic: NTFY_TOPIC,
+        title: KINDS[kind](gameCode(record.gameSeoAlias)),
+        message: `${price}\n${clip(record.offerTitle, 300)}`,
+        click: kind === 'added' ? `https://www.eldorado.gg/${record.gameSeoAlias}/oa/${id}` : SHOP_URL,
+      }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) console.log(`::warning::Phone alert failed: HTTP ${res.status}`);
+  } catch (error) {
+    console.log(`::warning::Phone alert failed: ${error.name}`);
+  }
+}
+
 // ---------- Main ----------
 
 async function main() {
@@ -274,6 +298,7 @@ async function main() {
       await postToDiscord(batch.cards);
       for (const event of batch.events) stored[event.id] = event.record;
       sent += batch.events.length;
+      if (NTFY_TOPIC) for (const event of batch.events) await pushToPhone(event);
     }
   } finally {
     await saveState(stored);
