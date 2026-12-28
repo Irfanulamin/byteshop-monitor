@@ -25,7 +25,6 @@ jobs:
         run: node monitor.mjs
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
       - name: Commit state
         if: ${{ !cancelled() }}
