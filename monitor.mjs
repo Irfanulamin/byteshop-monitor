@@ -21,10 +21,25 @@ const HEADERS = {
 };
 
 const KINDS = {
-  added: { title: '🟢 New Account Added', color: 0x2ecc71 },
-  expired: { title: '🔴 Account Expired', color: 0xe74c3c },
-  removed_or_sold: { title: '🟡 Account Removed or Sold', color: 0xf1c40f },
+  added: { title: (game) => `🟢 New ${game} Account Added`, color: 0x2ecc71 },
+  expired: { title: (game) => `🔴 ${game} Account Expired`, color: 0xe74c3c },
+  removed_or_sold: { title: (game) => `🟡 ${game} Account Sold or Removed`, color: 0xf1c40f },
 };
+
+// Short game names for the headers, matched against gameSeoAlias.
+const GAME_CODES = [
+  ['rainbow-six', 'R6'],
+  ['ea-fc', 'FC'],
+  ['fifa', 'FC'],
+  ['call-of-duty', 'COD'],
+  ['valorant', 'VAL'],
+  ['apex', 'APEX'],
+];
+
+// A game that is not listed gets its own name in capitals.
+const gameCode = (alias) =>
+  GAME_CODES.find(([key]) => alias.includes(key))?.[1] ??
+  alias.replace(/-accounts?$/, '').replaceAll('-', ' ').toUpperCase();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -151,7 +166,8 @@ function toEmbed({ id, kind, record }) {
   const field = (name, value, inline = true) => ({ name, value: clip(String(value || 'Unknown'), 1024), inline });
 
   return {
-    ...KINDS[kind],
+    title: KINDS[kind].title(gameCode(record.gameSeoAlias)),
+    color: KINDS[kind].color,
     fields: [
       field('Title', record.offerTitle, false),
       field('Price', record.amount == null ? '' : `$${record.amount.toFixed(2)} ${record.currency}`),
