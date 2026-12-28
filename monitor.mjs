@@ -1,0 +1,258 @@
+// ByteShop listing monitor. Runs once, compares with state.json, posts changes to Discord.
+import { readFile, rename, writeFile } from 'node:fs/promises';
+
+const SHOP_URL = 'https://www.eldorado.gg/users/byteshop/shop/Account';
+const API_URL =
+  'https://www.eldorado.gg/api/flexibleOffers?userId=1f893868-006e-44ca-a491-3b7c54da2e59&category=Account&pageSize=39';
+const STATE_FILE = new URL('./state.json', import.meta.url);
+const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
+
+const FETCH_TIMEOUT_MS = 20_000;
+const EXPIRY_FALLBACK_MS = 21 * 24 * 60 * 60 * 1000;
+const MAX_EMBEDS = 10;
+const MAX_EMBED_CHARS = 5500; // Discord's limit is 6000 per message
+const MAX_PAGES = 50;
+
+const HEADERS = {
+  Accept: 'application/json',
+  Referer: SHOP_URL,
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+};
+
+const KINDS = {
+  added: { title: '🟢 New Account Added', color: 0x2ecc71 },
+  expired: { title: '🔴 Account Expired', color: 0xe74c3c },
+  removed_or_sold: { title: '🟡 Account Removed or Sold', color: 0xf1c40f },
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------- Eldorado ----------
+
+async function fetchPage(pageIndex) {
+  const res = await fetch(`${API_URL}&pageIndex=${pageIndex}`, {
+    headers: HEADERS,
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} on page ${pageIndex}`);
+
+  const type = res.headers.get('content-type') ?? '';
+  if (!type.includes('json')) throw new Error(`Not JSON on page ${pageIndex} (${type || 'no content type'})`);
+
+  const body = await res.json();
+  if (!Array.isArray(body?.results) || !Number.isInteger(body.totalPages) || !Number.isInteger(body.recordCount)) {
+    throw new Error(`Unexpected response shape on page ${pageIndex}`);
+  }
+  return body;
+}
+
+// Returns every offer keyed by id. Throws rather than returning a partial list,
+// because a missing offer would be reported as sold.
+async function fetchOffers() {
+  const first = await fetchPage(1);
+  if (first.totalPages > MAX_PAGES) throw new Error(`Suspicious totalPages: ${first.totalPages}`);
+
+  const results = [...first.results];
+  for (let page = 2; page <= first.totalPages; page++) {
+    results.push(...(await fetchPage(page)).results);
+  }
+
+  const offers = new Map();
+  for (const item of results) {
+    const offer = item?.offer ?? item;
+    if (!offer?.id) throw new Error('Offer without an id');
+    offers.set(offer.id, snapshot(offer));
+  }
+  if (offers.size < first.recordCount) {
+    throw new Error(`Incomplete list: got ${offers.size} of ${first.recordCount}`);
+  }
+  return offers;
+}
+
+// Only the fields the alerts need. Nothing that changes on every run,
+// so state.json is committed only when a listing really changes.
+function snapshot(offer) {
+  const environment = offer.tradeEnvironmentValues ?? [];
+  const devices = environment.filter((v) => v.name === 'Device');
+  return {
+    offerTitle: offer.offerTitle ?? 'Untitled',
+    amount: offer.pricePerUnit?.amount ?? null,
+    currency: offer.pricePerUnit?.currency ?? '',
+    gameSeoAlias: offer.gameSeoAlias ?? '',
+    device: (devices.length ? devices : environment).map((v) => v.value).join(', '),
+    hasOriginalEmail: Boolean(offer.hasOriginalEmail),
+    expireDate: offer.expireDate ?? null,
+  };
+}
+
+// ---------- State ----------
+
+async function loadState() {
+  let text = '';
+  try {
+    text = await readFile(STATE_FILE, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (!text.trim()) return { offers: {}, isFirstRun: true };
+
+  // A broken file throws here, so it is never silently replaced with a new baseline.
+  const data = JSON.parse(text);
+  return { offers: data.offers ?? {}, isFirstRun: !data.offers };
+}
+
+async function saveState(offers) {
+  const sorted = Object.fromEntries(Object.entries(offers).sort(([a], [b]) => a.localeCompare(b)));
+  const temp = new URL('./state.json.tmp', import.meta.url);
+  await writeFile(temp, `${JSON.stringify({ offers: sorted }, null, 2)}\n`);
+  await rename(temp, STATE_FILE);
+}
+
+// ---------- Diff ----------
+
+function isExpired(record, now) {
+  if (record.expireDate) return now >= Date.parse(record.expireDate);
+  return now - Date.parse(record.firstSeenAt) >= EXPIRY_FALLBACK_MS;
+}
+
+// Returns the changes to announce. Each one carries the record to save once it is sent.
+function diff(stored, current, now) {
+  const nowIso = new Date(now).toISOString();
+  const events = [];
+
+  for (const [id, offer] of current) {
+    if (stored[id]?.status === 'active') continue;
+    events.push({ id, kind: 'added', record: { ...offer, status: 'active', firstSeenAt: nowIso } });
+  }
+
+  for (const [id, record] of Object.entries(stored)) {
+    if (record.status !== 'active' || current.has(id)) continue;
+    const kind = isExpired(record, now) ? 'expired' : 'removed_or_sold';
+    events.push({ id, kind, record: { ...record, status: kind } });
+  }
+
+  return events;
+}
+
+// Keeps price and expiry date fresh for listings that are still up.
+function refreshActive(stored, current) {
+  for (const [id, offer] of current) {
+    if (stored[id]?.status === 'active') stored[id] = { ...stored[id], ...offer };
+  }
+}
+
+// ---------- Discord ----------
+
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+function toEmbed({ id, kind, record }) {
+  const expires = Date.parse(record.expireDate);
+  const field = (name, value, inline = true) => ({ name, value: clip(String(value || 'Unknown'), 1024), inline });
+
+  return {
+    ...KINDS[kind],
+    fields: [
+      field('Title', record.offerTitle, false),
+      field('Price', record.amount == null ? '' : `$${record.amount.toFixed(2)} ${record.currency}`),
+      field('Game', record.gameSeoAlias),
+      field('Device', record.device),
+      field('Original Email', record.hasOriginalEmail ? 'Yes' : 'No'),
+      field('Expire Date', Number.isNaN(expires) ? '' : `<t:${Math.floor(expires / 1000)}:R>`),
+      field('Offer ID', id, false),
+    ],
+    footer: { text: 'ByteShop Monitor' },
+  };
+}
+
+const embedSize = (embed) =>
+  embed.title.length +
+  embed.footer.text.length +
+  embed.fields.reduce((sum, f) => sum + f.name.length + f.value.length, 0);
+
+function toBatches(events) {
+  const batches = [];
+  let batch = { events: [], embeds: [], size: 0 };
+
+  for (const event of events) {
+    const embed = toEmbed(event);
+    const size = embedSize(embed);
+    if (batch.embeds.length === MAX_EMBEDS || (batch.embeds.length && batch.size + size > MAX_EMBED_CHARS)) {
+      batches.push(batch);
+      batch = { events: [], embeds: [], size: 0 };
+    }
+    batch.events.push(event);
+    batch.embeds.push(embed);
+    batch.size += size;
+  }
+  if (batch.embeds.length) batches.push(batch);
+  return batches;
+}
+
+async function postToDiscord(embeds) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const res = await fetch(WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ embeds, allowed_mentions: { parse: [] } }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (res.ok) return;
+    if (res.status !== 429) throw new Error(`Discord returned HTTP ${res.status}`);
+
+    const body = await res.json().catch(() => ({}));
+    const seconds = Number(res.headers.get('retry-after') ?? body.retry_after ?? 5);
+    await sleep(Math.ceil((Number.isFinite(seconds) ? seconds : 5) * 1000) + 250);
+  }
+  throw new Error('Discord kept rate limiting after 5 tries');
+}
+
+// ---------- Main ----------
+
+async function main() {
+  if (!WEBHOOK_URL) throw new Error('DISCORD_WEBHOOK_URL is not set');
+
+  const { offers: stored, isFirstRun } = await loadState();
+
+  let current;
+  try {
+    current = await fetchOffers();
+  } catch (error) {
+    // Exit successfully and leave state.json alone. The next run tries again.
+    console.log(`::warning::Eldorado fetch failed, nothing changed: ${error.message}`);
+    return;
+  }
+
+  const now = Date.now();
+  const events = diff(stored, current, now);
+
+  if (isFirstRun) {
+    for (const event of events) stored[event.id] = event.record;
+    await saveState(stored);
+    console.log(`Baseline saved: ${events.length} active offers, no alerts sent.`);
+    return;
+  }
+
+  refreshActive(stored, current);
+
+  // A change is saved only after its alert was delivered, so a Discord
+  // outage delays alerts and does not lose them.
+  let sent = 0;
+  try {
+    for (const batch of toBatches(events)) {
+      await postToDiscord(batch.embeds);
+      for (const event of batch.events) stored[event.id] = event.record;
+      sent += batch.events.length;
+    }
+  } finally {
+    await saveState(stored);
+    console.log(`${current.size} active offers, ${sent} of ${events.length} alerts sent.`);
+  }
+}
+
+main().catch((error) => {
+  // Error names only for network errors: their messages could contain the webhook URL.
+  const detail = error instanceof TypeError || error.name === 'TimeoutError' ? error.name : error.message;
+  console.error(`::error::${detail}`);
+  process.exitCode = 1;
+});
