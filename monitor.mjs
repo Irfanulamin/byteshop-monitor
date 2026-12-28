@@ -9,8 +9,10 @@ const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
 
 const FETCH_TIMEOUT_MS = 20_000;
 const EXPIRY_FALLBACK_MS = 21 * 24 * 60 * 60 * 1000;
-const MAX_EMBEDS = 10;
-const MAX_EMBED_CHARS = 5500; // Discord's limit is 6000 per message
+// Discord allows 40 components and 4000 characters per message. A card uses up to 6 components.
+const MAX_CARDS = 6;
+const MAX_MESSAGE_CHARS = 3500;
+const IMAGE_BASE = 'https://assetsdelivery.eldorado.gg/v7/_offers-v2_/';
 const MAX_PAGES = 50;
 
 const HEADERS = {
@@ -21,9 +23,9 @@ const HEADERS = {
 };
 
 const KINDS = {
-  added: { title: (game) => `🟢 New ${game} Account Added`, color: 0x2ecc71 },
-  expired: { title: (game) => `🔴 ${game} Account Expired`, color: 0xe74c3c },
-  removed_or_sold: { title: (game) => `🟡 ${game} Account Sold or Removed`, color: 0xf1c40f },
+  added: (game) => `🟢 New ${game} Account Added`,
+  expired: (game) => `🔴 ${game} Account Expired`,
+  removed_or_sold: (game) => `🟡 ${game} Account Sold or Removed`,
 };
 
 // Short game names for the headers, matched against gameSeoAlias.
@@ -98,6 +100,7 @@ function snapshot(offer) {
     device: (devices.length ? devices : environment).map((v) => v.value).join(', '),
     hasOriginalEmail: Boolean(offer.hasOriginalEmail),
     expireDate: offer.expireDate ?? null,
+    image: offer.mainOfferImage?.largeImage ?? null,
   };
 }
 
@@ -161,56 +164,68 @@ function refreshActive(stored, current) {
 
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-function toEmbed({ id, kind, record }) {
-  const expires = Date.parse(record.expireDate);
-  const field = (name, value, inline = true) => ({ name, value: clip(String(value || 'Unknown'), 1024), inline });
+// Shows the title exactly as written on Eldorado, without Discord reading it as formatting.
+const plain = (text) => text.replace(/[\\*_~`|>[\]]/g, '\\$&');
+
+const gameName = (alias) =>
+  alias
+    .replace(/-accounts?$/, '')
+    .split('-')
+    .map((word) => (word === 'ea' || word === 'fc' ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(' ');
+
+// One card per change. A container without an accent colour has no side bar.
+function toCard({ id, kind, record }) {
+  const text = (content) => ({ type: 10, content });
+  const price = record.amount == null ? 'Price unknown' : `$${record.amount.toFixed(2)} ${record.currency}`;
+  // A sold or expired listing no longer has a page, so those link to the shop.
+  const [label, url] =
+    kind === 'added'
+      ? ['View on Eldorado', `https://www.eldorado.gg/${record.gameSeoAlias}/oa/${id}`]
+      : ['Open ByteShop', SHOP_URL];
 
   return {
-    title: KINDS[kind].title(gameCode(record.gameSeoAlias)),
-    color: KINDS[kind].color,
-    fields: [
-      field('Title', record.offerTitle, false),
-      field('Price', record.amount == null ? '' : `$${record.amount.toFixed(2)} ${record.currency}`),
-      field('Game', record.gameSeoAlias),
-      field('Device', record.device),
-      field('Original Email', record.hasOriginalEmail ? 'Yes' : 'No'),
-      field('Expire Date', Number.isNaN(expires) ? '' : `<t:${Math.floor(expires / 1000)}:R>`),
-      field('Offer ID', id, false),
+    type: 17,
+    components: [
+      text(`${KINDS[kind](gameCode(record.gameSeoAlias))}\n### ${plain(clip(record.offerTitle, 300))}`),
+      ...(record.image ? [{ type: 12, items: [{ media: { url: IMAGE_BASE + record.image } }] }] : []),
+      text(`## ${price}\n${gameName(record.gameSeoAlias)}`),
+      { type: 1, components: [{ type: 2, style: 5, label, url }] },
     ],
-    footer: { text: 'ByteShop Monitor' },
   };
 }
 
-const embedSize = (embed) =>
-  embed.title.length +
-  embed.footer.text.length +
-  embed.fields.reduce((sum, f) => sum + f.name.length + f.value.length, 0);
+const cardSize = (card) => card.components.reduce((sum, part) => sum + (part.content?.length ?? 0), 0);
 
 function toBatches(events) {
   const batches = [];
-  let batch = { events: [], embeds: [], size: 0 };
+  let batch = { events: [], cards: [], size: 0 };
 
   for (const event of events) {
-    const embed = toEmbed(event);
-    const size = embedSize(embed);
-    if (batch.embeds.length === MAX_EMBEDS || (batch.embeds.length && batch.size + size > MAX_EMBED_CHARS)) {
+    const card = toCard(event);
+    const size = cardSize(card);
+    if (batch.cards.length === MAX_CARDS || (batch.cards.length && batch.size + size > MAX_MESSAGE_CHARS)) {
       batches.push(batch);
-      batch = { events: [], embeds: [], size: 0 };
+      batch = { events: [], cards: [], size: 0 };
     }
     batch.events.push(event);
-    batch.embeds.push(embed);
+    batch.cards.push(card);
     batch.size += size;
   }
-  if (batch.embeds.length) batches.push(batch);
+  if (batch.cards.length) batches.push(batch);
   return batches;
 }
 
-async function postToDiscord(embeds) {
+async function postToDiscord(cards) {
+  const url = new URL(WEBHOOK_URL);
+  url.searchParams.set('with_components', 'true'); // without this Discord ignores the cards
+
   for (let attempt = 1; attempt <= 5; attempt++) {
-    const res = await fetch(WEBHOOK_URL, {
+    const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ embeds, allowed_mentions: { parse: [] } }),
+      // 32768 is the IS_COMPONENTS_V2 flag.
+      body: JSON.stringify({ flags: 32768, components: cards, allowed_mentions: { parse: [] } }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (res.ok) return;
@@ -256,7 +271,7 @@ async function main() {
   let sent = 0;
   try {
     for (const batch of toBatches(events)) {
-      await postToDiscord(batch.embeds);
+      await postToDiscord(batch.cards);
       for (const event of batch.events) stored[event.id] = event.record;
       sent += batch.events.length;
     }
