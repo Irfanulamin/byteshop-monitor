@@ -217,7 +217,7 @@
       "device": "Steam",
       "hasOriginalEmail": true,
       "expireDate": "2027-06-01T00:00:00Z",
-      "status": "active",
+      "status": "removed_or_sold",
       "firstSeenAt": "2026-12-28T15:03:07.573Z"
     }
   }
