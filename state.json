@@ -227,30 +227,6 @@
       "status": "active",
       "firstSeenAt": "2026-12-28T15:02:21.677Z",
       "image": "1f893868-006e-44ca-a491-3b7c54da2e59_Offer_20261227160316_3378764Large.jpg"
-    },
-    "test-expired": {
-      "offerTitle": "TEST ONLY - [PC/PSN/XBOX]✅ Current EMERALD V 1.6 KD✅LEVEL- 50 (lv-76)✅40 OPS Unlocked✅PHONE VERIFIED✅RANK READY #K",
-      "amount": 84.99,
-      "currency": "USD",
-      "gameSeoAlias": "rainbow-six-siege-accounts",
-      "device": "PC",
-      "hasOriginalEmail": true,
-      "expireDate": "2026-12-01T00:00:00Z",
-      "image": "1f893868-006e-44ca-a491-3b7c54da2e59_Offer_20261224101749_3594632Large.png",
-      "status": "expired",
-      "firstSeenAt": "2026-12-28T15:19:17.683Z"
-    },
-    "test-sold": {
-      "offerTitle": "TEST ONLY - [PC/PSN/XBOX]✅ Current EMERALD V 1.6 KD✅LEVEL- 50 (lv-76)✅40 OPS Unlocked✅PHONE VERIFIED✅RANK READY #K",
-      "amount": 84.99,
-      "currency": "USD",
-      "gameSeoAlias": "rainbow-six-siege-accounts",
-      "device": "PC",
-      "hasOriginalEmail": true,
-      "expireDate": "2027-06-01T00:00:00Z",
-      "image": "1f893868-006e-44ca-a491-3b7c54da2e59_Offer_20261224101749_3594632Large.png",
-      "status": "removed_or_sold",
-      "firstSeenAt": "2026-12-28T15:19:17.683Z"
     }
   }
 }
