@@ -1,6 +1,6 @@
 # ByteShop Monitor
 
-Checks ByteShop's Eldorado.gg account listings every 5 minutes on GitHub Actions and posts new, expired, and removed or sold accounts to Discord. Snapshots live in `state.json`, which the workflow creates and commits.
+Checks ByteShop's Eldorado.gg account listings every 5 minutes on GitHub Actions and posts added accounts and sold or removed accounts to Discord (expired listings count as removed). Snapshots live in `state.json`, which the workflow creates and commits.
 
 ## Setup
 
@@ -12,8 +12,8 @@ Checks ByteShop's Eldorado.gg account listings every 5 minutes on GitHub Actions
 
 1. Open Actions, ByteShop Monitor, Run workflow.
 2. The first run saves the baseline and sends nothing. Check that `state.json` appeared in the repository.
-3. To see a green alert, delete one offer from `state.json` (its whole `"id": { ... }` block, keeping the JSON valid), commit, and run the workflow again.
-4. To see a yellow alert, copy one offer block, change its id to `test-sold`, commit, and run again. For a red alert, do the same with the id `test-expired` and set its `expireDate` to a past date.
+3. To see a "new account" alert, delete one offer from `state.json` (its whole `"id": { ... }` block, keeping the JSON valid), commit, and run the workflow again.
+4. To see a "sold or removed" alert, copy one offer block, change its id to `test-sold`, commit, and run again.
 
 ## Good to know
 

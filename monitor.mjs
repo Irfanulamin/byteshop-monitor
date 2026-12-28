@@ -6,10 +6,8 @@ const API_URL =
   'https://www.eldorado.gg/api/flexibleOffers?userId=1f893868-006e-44ca-a491-3b7c54da2e59&category=Account&pageSize=39';
 const STATE_FILE = new URL('./state.json', import.meta.url);
 const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
-const NTFY_TOPIC = process.env.NTFY_TOPIC; // optional: phone alerts through the ntfy app
 
 const FETCH_TIMEOUT_MS = 20_000;
-const EXPIRY_FALLBACK_MS = 21 * 24 * 60 * 60 * 1000;
 // Discord allows 40 components and 4000 characters per message. A card uses up to 6 components.
 const MAX_CARDS = 6;
 const MAX_MESSAGE_CHARS = 3500;
@@ -24,9 +22,8 @@ const HEADERS = {
 };
 
 const KINDS = {
-  added: (game) => `🟢 New ${game} Account Added`,
-  expired: (game) => `🔴 ${game} Account Expired`,
-  removed_or_sold: (game) => `🟡 ${game} Account Sold or Removed`,
+  added: (game) => `🆕 New ${game} Account Added`,
+  removed_or_sold: (game) => `📤 ${game} Account Sold or Removed`,
 };
 
 // Short game names for the headers, matched against gameSeoAlias.
@@ -130,11 +127,6 @@ async function saveState(offers) {
 
 // ---------- Diff ----------
 
-function isExpired(record, now) {
-  if (record.expireDate) return now >= Date.parse(record.expireDate);
-  return now - Date.parse(record.firstSeenAt) >= EXPIRY_FALLBACK_MS;
-}
-
 // Returns the changes to announce. Each one carries the record to save once it is sent.
 function diff(stored, current, now) {
   const nowIso = new Date(now).toISOString();
@@ -147,8 +139,8 @@ function diff(stored, current, now) {
 
   for (const [id, record] of Object.entries(stored)) {
     if (record.status !== 'active' || current.has(id)) continue;
-    const kind = isExpired(record, now) ? 'expired' : 'removed_or_sold';
-    events.push({ id, kind, record: { ...record, status: kind } });
+    // An expired listing counts too: Eldorado does not say why a listing left.
+    events.push({ id, kind: 'removed_or_sold', record: { ...record, status: 'removed_or_sold' } });
   }
 
   return events;
@@ -172,7 +164,7 @@ const plain = (text) => text.replace(/[\\*_~`|>[\]]/g, '\\$&');
 function toCard({ id, kind, record }) {
   const text = (content) => ({ type: 10, content });
   const price = record.amount == null ? 'Price unknown' : `$${record.amount.toFixed(2)} ${record.currency}`;
-  // A sold or expired listing no longer has a page, so those link to the shop.
+  // A listing that is gone no longer has a page, so those link to the shop.
   const [label, url] =
     kind === 'added'
       ? ['View on Eldorado', `https://www.eldorado.gg/${record.gameSeoAlias}/oa/${id}`]
@@ -232,29 +224,6 @@ async function postToDiscord(cards) {
   throw new Error('Discord kept rate limiting after 5 tries');
 }
 
-// ---------- Phone (ntfy) ----------
-
-// Discord holds back phone pushes while its desktop app is active, ntfy does not.
-// A failure here is only a warning, so it never repeats the Discord alert.
-async function pushToPhone({ id, kind, record }) {
-  const price = record.amount == null ? 'Price unknown' : `$${record.amount.toFixed(2)} ${record.currency}`;
-  try {
-    const res = await fetch('https://ntfy.sh/', {
-      method: 'POST',
-      body: JSON.stringify({
-        topic: NTFY_TOPIC,
-        title: KINDS[kind](gameCode(record.gameSeoAlias)),
-        message: `${price}\n${clip(record.offerTitle, 300)}`,
-        click: kind === 'added' ? `https://www.eldorado.gg/${record.gameSeoAlias}/oa/${id}` : SHOP_URL,
-      }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) console.log(`::warning::Phone alert failed: HTTP ${res.status}`);
-  } catch (error) {
-    console.log(`::warning::Phone alert failed: ${error.name}`);
-  }
-}
-
 // ---------- Main ----------
 
 async function main() {
@@ -291,7 +260,6 @@ async function main() {
       await postToDiscord(batch.cards);
       for (const event of batch.events) stored[event.id] = event.record;
       sent += batch.events.length;
-      if (NTFY_TOPIC) for (const event of batch.events) await pushToPhone(event);
     }
   } finally {
     await saveState(stored);
