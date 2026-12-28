@@ -208,28 +208,6 @@
       "expireDate": "2027-01-17T18:00:00+00:00",
       "status": "active",
       "firstSeenAt": "2026-12-28T15:02:21.677Z"
-    },
-    "test-expired": {
-      "offerTitle": "TEST ONLY - fake expired account",
-      "amount": 199.99,
-      "currency": "USD",
-      "gameSeoAlias": "call-of-duty-accounts",
-      "device": "Steam",
-      "hasOriginalEmail": true,
-      "expireDate": "2026-12-01T00:00:00Z",
-      "status": "expired",
-      "firstSeenAt": "2026-12-28T15:02:21.677Z"
-    },
-    "test-sold": {
-      "offerTitle": "TEST ONLY - fake sold account",
-      "amount": 199.99,
-      "currency": "USD",
-      "gameSeoAlias": "call-of-duty-accounts",
-      "device": "Steam",
-      "hasOriginalEmail": true,
-      "expireDate": "2027-06-01T00:00:00Z",
-      "status": "removed_or_sold",
-      "firstSeenAt": "2026-12-28T15:02:21.677Z"
     }
   }
 }
