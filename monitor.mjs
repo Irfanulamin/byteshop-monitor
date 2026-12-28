@@ -160,15 +160,25 @@ const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` 
 // Shows the title exactly as written on Eldorado, without Discord reading it as formatting.
 const plain = (text) => text.replace(/[\\*_~`|>[\]]/g, '\\$&');
 
+// The last line of a card for a listing that is gone. It uses the tag at the end of the
+// title (such as #RU) and the level, only when the title states them.
+function goneNote({ offerTitle, gameSeoAlias }) {
+  const level = offerTitle.match(/\bLEVEL\W{0,3}(\d+)/i)?.[1];
+  const ref = offerTitle.match(/#\s*([A-Za-z0-9]{1,6})\s*$/)?.[1];
+  const account = [level && `level ${level}`, gameCode(gameSeoAlias), 'account'].filter(Boolean).join(' ');
+  return `-# This ${account}${ref ? ` (ref #${ref})` : ''} has been sold or removed from ByteShop.`;
+}
+
 // One card per change. A container without an accent colour has no side bar.
+// Only a new listing has a button: a listing that is gone no longer has a page.
 function toCard({ id, kind, record }) {
   const text = (content) => ({ type: 10, content });
   const price = record.amount == null ? 'Price unknown' : `$${record.amount.toFixed(2)} ${record.currency}`;
-  // A listing that is gone no longer has a page, so those link to the shop.
-  const [label, url] =
+  const url = `https://www.eldorado.gg/${record.gameSeoAlias}/oa/${id}`;
+  const end =
     kind === 'added'
-      ? ['View on Eldorado', `https://www.eldorado.gg/${record.gameSeoAlias}/oa/${id}`]
-      : ['Open ByteShop', SHOP_URL];
+      ? [{ type: 1, components: [{ type: 2, style: 5, label: 'View on Eldorado', url }] }]
+      : [{ type: 14 }, text(goneNote(record))];
 
   return {
     type: 17,
@@ -176,7 +186,7 @@ function toCard({ id, kind, record }) {
       text(`${KINDS[kind](gameCode(record.gameSeoAlias))}\n### ${plain(clip(record.offerTitle, 300))}`),
       ...(record.image ? [{ type: 12, items: [{ media: { url: IMAGE_BASE + record.image } }] }] : []),
       text(`## ${price}`),
-      { type: 1, components: [{ type: 2, style: 5, label, url }] },
+      ...end,
     ],
   };
 }
